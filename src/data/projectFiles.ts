@@ -23,6 +23,8 @@ import dotRedXml from '../../android-project/app/src/main/res/drawable/dot_red.x
 import btnInjectOutlineXml from '../../android-project/app/src/main/res/drawable/btn_inject_outline.xml?raw';
 import btnResetOutlineXml from '../../android-project/app/src/main/res/drawable/btn_reset_outline.xml?raw';
 import btnLaunchSolidXml from '../../android-project/app/src/main/res/drawable/btn_launch_solid.xml?raw';
+import bgGrantChipXml from '../../android-project/app/src/main/res/drawable/bg_grant_chip.xml?raw';
+import bgConsolePanelXml from '../../android-project/app/src/main/res/drawable/bg_console_panel.xml?raw';
 
 export interface ProjectFile {
   path: string;
@@ -141,6 +143,18 @@ export const ANDROID_PROJECT_FILES: ProjectFile[] = [
     content: btnLaunchSolidXml,
   },
   {
+    path: 'app/src/main/res/drawable/bg_grant_chip.xml',
+    label: 'bg_grant_chip.xml',
+    category: 'resources',
+    content: bgGrantChipXml,
+  },
+  {
+    path: 'app/src/main/res/drawable/bg_console_panel.xml',
+    label: 'bg_console_panel.xml',
+    category: 'resources',
+    content: bgConsolePanelXml,
+  },
+  {
     path: 'app/build.gradle',
     label: 'app/build.gradle',
     category: 'gradle',
@@ -172,5 +186,45 @@ export const ANDROID_PROJECT_FILES: ProjectFile[] = [
   },
 ];
 
-export const PATCH_ASSET_PUBLIC_URL = '/assets/aistudio/Assembly-CSharp-patch.bytes_ef38c5e4.txt';
-export const PATCH_ASSET_DEST_PATH = 'app/src/main/assets/Assembly-CSharp-patch.bytes';
+export interface PayloadAssetSpec {
+  fileName: string;
+  publicUrl: string;
+  destPath: string;
+  sizeBytes: number;
+  role: string;
+}
+
+export const PAYLOAD_ASSETS: PayloadAssetSpec[] = [
+  {
+    fileName: 'Assembly-CSharp-patch.bytes',
+    publicUrl: '/assets/aistudio/Assembly-CSharp-patch.bytes_ef38c5e4.txt',
+    destPath: 'app/src/main/assets/Assembly-CSharp-patch.bytes',
+    sizeBytes: 10153,
+    role: 'ILFix bytecode patch',
+  },
+  {
+    fileName: 'localConfig.json',
+    publicUrl: '/assets/aistudio/localConfig_3e5c4915.json',
+    destPath: 'app/src/main/assets/localConfig.json',
+    sizeBytes: 22,
+    role: 'testCodePatch flag',
+  },
+  {
+    fileName: 'auth.txt',
+    publicUrl: '/assets/aistudio/auth_eab35da3.txt',
+    destPath: 'app/src/main/assets/auth.txt',
+    sizeBytes: 221,
+    role: 'Auth payload asset',
+  },
+  {
+    fileName: 'ffrtc_log.txt',
+    publicUrl: '/assets/aistudio/ffrtc_log_eb185928.txt',
+    destPath: 'app/src/main/assets/ffrtc_log.txt',
+    sizeBytes: 172791,
+    role: 'Runtime log payload',
+  },
+];
+
+export const TOTAL_BUNDLE_BYTES = PAYLOAD_ASSETS.reduce((sum, item) => sum + item.sizeBytes, 0);
+export const PATCH_ASSET_PUBLIC_URL = PAYLOAD_ASSETS[0].publicUrl;
+export const PATCH_ASSET_DEST_PATH = PAYLOAD_ASSETS[0].destPath;

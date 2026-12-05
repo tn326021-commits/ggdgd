@@ -6,16 +6,19 @@ import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.provider.Settings;
 import android.view.View;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.AppCompatButton;
@@ -48,6 +51,8 @@ public class MainActivity extends AppCompatActivity {
     private TextView tvMethodValue;
     private TextView tvPatchSize;
     private TextView tvBackupStatus;
+    private TextView tvStorageStatus;
+    private TextView btnGrantStorage;
     private ProgressBar progressInject;
     private AppCompatButton btnInjectProxy;
     private AppCompatButton btnResetProxy;
@@ -65,8 +70,9 @@ public class MainActivity extends AppCompatActivity {
     private boolean isServiceBound = false;
 
     private InjectStatus currentStatus = InjectStatus.IDLE;
+    private PairingService.AdbState currentAdbState = PairingService.AdbState.CONNECTING;
     private boolean cursorVisible = true;
-    private boolean pendingSafInjectAfterGrant = false;
+    private boolean pendingInjectAfterGrant = false;
 
     private final Runnable cursorBlinkRunnable = new Runnable() {
         @Override
@@ -113,9 +119,22 @@ public class MainActivity extends AppCompatActivity {
         setupButtonListeners();
         startAndBindPairingService();
 
-        appendLog(LogConsole.Level.INFO, "PROXY INJECTOR initialized (API " + Build.VERSION.SDK_INT + ").");
+        appendLog(LogConsole.Level.INFO, "PROXY INJECTOR initialized (Android " + Build.VERSION.RELEASE + " / API " + Build.VERSION.SDK_INT + ").");
         appendLog(LogConsole.Level.INFO, "Target package: " + AdbInjector.TARGET_PACKAGE);
-        appendLog(LogConsole.Level.INFO, "Patch asset: " + AdbInjector.ASSET_PATCH_NAME + " (" + formatSizeKb(adbInjector.getAssetSizeBytes()) + ")");
+        appendLog(LogConsole.Level.INFO, "Payload bundle: " + AdbInjector.PAYLOAD_FILES.length + " files (" + formatSizeKb(adbInjector.getTotalAssetSizeBytes()) + ")");
+
+        // Prompt legacy Android (8-10) immediately if storage permission isn't granted yet
+        if (safInjector.isLegacyAndroid() && !safInjector.hasLegacyStoragePermission()) {
+            appendLog(LogConsole.Level.INFO, "Requesting storage permission for Android " + Build.VERSION.RELEASE + " data access...");
+            safInjector.requestLegacyStoragePermission(this);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshStorageUi();
+        updateAdbStatusUi(currentAdbState);
     }
 
     @Override
@@ -133,13 +152,41 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == SafInjector.REQ_LEGACY_STORAGE) {
+            boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            refreshStorageUi();
+            updateAdbStatusUi(currentAdbState);
+
+            if (granted && safInjector.hasLegacyStoragePermission()) {
+                appendLog(LogConsole.Level.SUCCESS, "Storage write permission granted (Android " + Build.VERSION.RELEASE + ").");
+                if (pendingInjectAfterGrant) {
+                    pendingInjectAfterGrant = false;
+                    performInjection();
+                }
+            } else {
+                appendLog(LogConsole.Level.ERROR, "Storage permission denied. Enable Files permission or pick directory via SAF.");
+                if (!shouldShowRequestPermissionRationale(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)) {
+                    // Permanently denied: offer SAF tree fallback or app settings
+                    safInjector.requestSafDirectoryGrant(this);
+                } else {
+                    pendingInjectAfterGrant = false;
+                    setInjectStatus(InjectStatus.IDLE);
+                }
+            }
+        }
+    }
+
+    @Override
     protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == SafInjector.REQ_MANAGE_STORAGE) {
+            refreshStorageUi();
             if (safInjector.hasAllFilesAccess()) {
                 appendLog(LogConsole.Level.SUCCESS, "MANAGE_EXTERNAL_STORAGE permission granted.");
-                if (pendingSafInjectAfterGrant) {
-                    pendingSafInjectAfterGrant = false;
+                if (pendingInjectAfterGrant) {
+                    pendingInjectAfterGrant = false;
                     performInjection();
                 }
             } else {
@@ -149,15 +196,17 @@ public class MainActivity extends AppCompatActivity {
         } else if (requestCode == SafInjector.REQ_OPEN_DOCUMENT_TREE) {
             if (resultCode == RESULT_OK && data != null) {
                 safInjector.persistTreePermission(data);
-                appendLog(LogConsole.Level.SUCCESS, "SAF directory grant acquired for game files.");
-                if (pendingSafInjectAfterGrant) {
-                    pendingSafInjectAfterGrant = false;
+                refreshStorageUi();
+                updateAdbStatusUi(currentAdbState);
+                appendLog(LogConsole.Level.SUCCESS, "Directory write grant acquired for game files.");
+                if (pendingInjectAfterGrant) {
+                    pendingInjectAfterGrant = false;
                     performInjection();
                 }
             } else {
-                pendingSafInjectAfterGrant = false;
+                pendingInjectAfterGrant = false;
                 setInjectStatus(InjectStatus.IDLE);
-                appendLog(LogConsole.Level.ERROR, "SAF directory selection cancelled.");
+                appendLog(LogConsole.Level.ERROR, "Directory access selection cancelled.");
             }
         }
     }
@@ -169,6 +218,8 @@ public class MainActivity extends AppCompatActivity {
         tvMethodValue = findViewById(R.id.tvMethodValue);
         tvPatchSize = findViewById(R.id.tvPatchSize);
         tvBackupStatus = findViewById(R.id.tvBackupStatus);
+        tvStorageStatus = findViewById(R.id.tvStorageStatus);
+        btnGrantStorage = findViewById(R.id.btnGrantStorage);
         progressInject = findViewById(R.id.progressInject);
         btnInjectProxy = findViewById(R.id.btnInjectProxy);
         btnResetProxy = findViewById(R.id.btnResetProxy);
@@ -178,9 +229,10 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void initializeSystemStatus() {
-        long sizeBytes = adbInjector.getAssetSizeBytes();
+        long sizeBytes = adbInjector.getTotalAssetSizeBytes();
         tvPatchSize.setText(formatSizeKb(sizeBytes));
         refreshBackupUi();
+        refreshStorageUi();
         setInjectStatus(InjectStatus.IDLE);
         updateAdbStatusUi(PairingService.AdbState.CONNECTING);
     }
@@ -189,6 +241,33 @@ public class MainActivity extends AppCompatActivity {
         btnInjectProxy.setOnClickListener(v -> performInjection());
         btnResetProxy.setOnClickListener(v -> performReset());
         btnLaunchGame.setOnClickListener(v -> launchFreeFire());
+        btnGrantStorage.setOnClickListener(v -> {
+            pendingInjectAfterGrant = false;
+            if (safInjector.isLegacyAndroid()
+                    && !safInjector.hasLegacyStoragePermission()
+                    && !shouldShowRequestPermissionRationale(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    && hasRequestedLegacyBefore()) {
+                Intent settingsIntent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(settingsIntent);
+                appendLog(LogConsole.Level.INFO, "Opening App Info to grant Storage permission.");
+            } else {
+                markLegacyRequested();
+                safInjector.requestAppropriateAccess(this, (level, msg) -> appendLog(level, msg));
+            }
+        });
+    }
+
+    private boolean hasRequestedLegacyBefore() {
+        return getSharedPreferences("proxy_injector_prefs", MODE_PRIVATE)
+                .getBoolean("legacy_perm_requested", false);
+    }
+
+    private void markLegacyRequested() {
+        getSharedPreferences("proxy_injector_prefs", MODE_PRIVATE)
+                .edit()
+                .putBoolean("legacy_perm_requested", true)
+                .apply();
     }
 
     private void startAndBindPairingService() {
@@ -198,6 +277,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void updateAdbStatusUi(PairingService.AdbState state) {
+        currentAdbState = state;
         boolean ready = state == PairingService.AdbState.READY;
         if (ready) {
             viewAdbDot.setBackgroundResource(R.drawable.dot_green);
@@ -209,8 +289,21 @@ public class MainActivity extends AppCompatActivity {
             viewAdbDot.setBackgroundResource(R.drawable.dot_red);
             tvAdbPill.setText(R.string.adb_offline);
             tvAdbPill.setTextColor(Color.parseColor("#FF3333"));
-            tvMethodValue.setText("SAF DIRECT");
+            tvMethodValue.setText(safInjector.getRecommendedFallbackMethodLabel());
             tvMethodValue.setTextColor(Color.parseColor("#E0E0E0"));
+        }
+    }
+
+    private void refreshStorageUi() {
+        boolean granted = safInjector.hasWriteAccess();
+        if (granted) {
+            tvStorageStatus.setText("GRANTED");
+            tvStorageStatus.setTextColor(Color.parseColor("#00FF41"));
+            btnGrantStorage.setVisibility(View.GONE);
+        } else {
+            tvStorageStatus.setText("REQUIRED");
+            tvStorageStatus.setTextColor(Color.parseColor("#FF3333"));
+            btnGrantStorage.setVisibility(View.VISIBLE);
         }
     }
 
@@ -273,10 +366,10 @@ public class MainActivity extends AppCompatActivity {
 
     private void performInjection() {
         boolean useAdb = isServiceBound && pairingService != null && pairingService.isAdbReady();
-        if (!useAdb && !safInjector.hasSafTreeGrant() && !safInjector.hasAllFilesAccess()) {
-            pendingSafInjectAfterGrant = true;
-            appendLog(LogConsole.Level.INFO, "ADB offline. Requesting SAF directory access for " + AdbInjector.TARGET_PACKAGE + "...");
-            safInjector.requestSafDirectoryGrant(this);
+        if (!useAdb && !safInjector.hasWriteAccess()) {
+            pendingInjectAfterGrant = true;
+            markLegacyRequested();
+            safInjector.requestAppropriateAccess(this, (level, msg) -> appendLog(level, msg));
             return;
         }
 
@@ -301,8 +394,13 @@ public class MainActivity extends AppCompatActivity {
     private void performReset() {
         if (!adbInjector.hasBackup()) return;
         boolean useAdb = isServiceBound && pairingService != null && pairingService.isAdbReady();
-        setInjectStatus(InjectStatus.INJECTING);
+        if (!useAdb && !safInjector.hasWriteAccess()) {
+            pendingInjectAfterGrant = false;
+            safInjector.requestAppropriateAccess(this, (level, msg) -> appendLog(level, msg));
+            return;
+        }
 
+        setInjectStatus(InjectStatus.INJECTING);
         workerExecutor.execute(() -> {
             try {
                 if (useAdb) {

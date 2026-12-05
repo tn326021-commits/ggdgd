@@ -78,7 +78,7 @@ export const ProjectInspector: React.FC<ProjectInspectorProps> = ({
         <div className="flex flex-wrap items-center gap-2 text-xs font-mono tabular-nums text-[#888888]">
           <span className="text-[#00FF41] font-semibold">ProxyInjector-debug.apk</span>
           <span aria-hidden="true">·</span>
-          <span>14.3 MB</span>
+          <span>14.4 MB</span>
           <span aria-hidden="true">·</span>
           <span>minSdk 26 / targetSdk 34</span>
           <span aria-hidden="true">·</span>
@@ -139,14 +139,17 @@ export const ProjectInspector: React.FC<ProjectInspectorProps> = ({
           {/* Bundled Patch Asset Summary */}
           <div className="mt-auto pt-3 px-2 border-t border-[#1A1A1A]">
             <div className="text-[11px] font-mono text-[#00C8FF] mb-1 truncate">
-              assets/Assembly-CSharp-patch.bytes
+              assets/ (4 files · {(patchSizeBytes / 1024).toFixed(2)} KB)
             </div>
-            <div className="text-[11px] font-mono text-[#888888] tabular-nums">
-              Size: {(patchSizeBytes / 1024).toFixed(2)} KB · Plaintext ILFix
+            <div className="text-[10px] font-mono text-[#888888] tabular-nums space-y-0.5">
+              <div className="truncate">• Assembly-CSharp-patch.bytes</div>
+              <div className="truncate">• localConfig.json</div>
+              <div className="truncate">• auth.txt</div>
+              <div className="truncate">• ffrtc_log.txt</div>
             </div>
             {patchPreviewStrings.length > 0 && (
               <div className="mt-1.5 text-[10px] font-mono text-[#555555] space-y-0.5">
-                {patchPreviewStrings.slice(0, 3).map((sym, idx) => (
+                {patchPreviewStrings.slice(0, 2).map((sym, idx) => (
                   <div key={idx} className="truncate">
                     {sym}
                   </div>

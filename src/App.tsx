@@ -5,8 +5,8 @@ import { AndroidSimulator } from './components/AndroidSimulator';
 import { ProjectInspector } from './components/ProjectInspector';
 import {
   ANDROID_PROJECT_FILES,
-  PATCH_ASSET_DEST_PATH,
-  PATCH_ASSET_PUBLIC_URL,
+  PAYLOAD_ASSETS,
+  TOTAL_BUNDLE_BYTES,
 } from './data/projectFiles';
 
 function extractReadableSymbols(buffer: ArrayBuffer): string[] {
@@ -19,26 +19,34 @@ function extractReadableSymbols(buffer: ArrayBuffer): string[] {
 }
 
 export default function App() {
-  const [patchBuffer, setPatchBuffer] = useState<ArrayBuffer | null>(null);
+  const [assetBuffers, setAssetBuffers] = useState<Record<string, ArrayBuffer>>({});
   const [patchSymbols, setPatchSymbols] = useState<string[]>([]);
   const [isExporting, setIsExporting] = useState(false);
 
   useEffect(() => {
     let active = true;
-    fetch(PATCH_ASSET_PUBLIC_URL)
-      .then((res) => {
-        if (!res.ok) throw new Error('Failed to load patch asset');
-        return res.arrayBuffer();
+    Promise.all(
+      PAYLOAD_ASSETS.map(async (asset) => {
+        try {
+          const res = await fetch(asset.publicUrl);
+          if (!res.ok) return [asset.fileName, new ArrayBuffer(0)] as const;
+          const buf = await res.arrayBuffer();
+          return [asset.fileName, buf] as const;
+        } catch {
+          return [asset.fileName, new ArrayBuffer(0)] as const;
+        }
       })
-      .then((buf) => {
-        if (!active) return;
-        setPatchBuffer(buf);
-        setPatchSymbols(extractReadableSymbols(buf));
-      })
-      .catch(() => {
-        if (!active) return;
-        setPatchBuffer(new ArrayBuffer(0));
-      });
+    ).then((entries) => {
+      if (!active) return;
+      const nextMap: Record<string, ArrayBuffer> = {};
+      for (const [name, buf] of entries) {
+        nextMap[name] = buf;
+        if (name === 'Assembly-CSharp-patch.bytes' && buf.byteLength > 0) {
+          setPatchSymbols(extractReadableSymbols(buf));
+        }
+      }
+      setAssetBuffers(nextMap);
+    });
 
     return () => {
       active = false;
@@ -56,13 +64,16 @@ export default function App() {
         root.file(file.path, file.content);
       }
 
-      if (patchBuffer && patchBuffer.byteLength > 0) {
-        root.file(PATCH_ASSET_DEST_PATH, patchBuffer);
-      } else {
-        const res = await fetch(PATCH_ASSET_PUBLIC_URL);
-        if (res.ok) {
-          const buf = await res.arrayBuffer();
-          root.file(PATCH_ASSET_DEST_PATH, buf);
+      for (const asset of PAYLOAD_ASSETS) {
+        const cached = assetBuffers[asset.fileName];
+        if (cached && cached.byteLength > 0) {
+          root.file(asset.destPath, cached);
+        } else {
+          const res = await fetch(asset.publicUrl);
+          if (res.ok) {
+            const buf = await res.arrayBuffer();
+            root.file(asset.destPath, buf);
+          }
         }
       }
 
@@ -86,7 +97,13 @@ export default function App() {
     }
   };
 
-  const patchSizeBytes = patchBuffer ? patchBuffer.byteLength : 10153;
+  const loadedSizeBytes = Object.values(assetBuffers).reduce(
+    (sum, buf) => sum + buf.byteLength,
+    0
+  );
+  const bundleSizeBytes = loadedSizeBytes > 0 ? loadedSizeBytes : TOTAL_BUNDLE_BYTES;
+  const bundleLoaded =
+    PAYLOAD_ASSETS.every((a) => (assetBuffers[a.fileName]?.byteLength ?? 0) > 0);
 
   return (
     <div className="min-h-screen bg-[#0A0A0A] text-[#E0E0E0] font-sans flex flex-col">
@@ -128,7 +145,7 @@ export default function App() {
               className="px-4 py-2 text-xs font-mono font-semibold bg-[#00FF41] text-[#0A0A0A] rounded-[2px] hover:bg-[#00FF41]/90 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>Download APK (14.3 MB)</span>
+              <span>Download APK (14.4 MB)</span>
             </a>
           </div>
         </div>
@@ -143,14 +160,14 @@ export default function App() {
         >
           <div className="lg:col-span-5 flex flex-col">
             <AndroidSimulator
-              patchSizeBytes={patchSizeBytes}
-              patchLoaded={patchBuffer !== null && patchBuffer.byteLength > 0}
+              patchSizeBytes={bundleSizeBytes}
+              patchLoaded={bundleLoaded}
             />
           </div>
 
           <div id="source" className="lg:col-span-7 flex flex-col">
             <ProjectInspector
-              patchSizeBytes={patchSizeBytes}
+              patchSizeBytes={bundleSizeBytes}
               patchPreviewStrings={patchSymbols}
               onDownloadZip={handleDownloadZip}
               isExporting={isExporting}
@@ -179,18 +196,18 @@ export default function App() {
 
           <div className="bg-[#111111] border border-[#1A1A1A] rounded p-5">
             <h3 className="text-sm font-semibold text-[#E0E0E0] mb-2">
-              Atomic Patch &amp; SAF Fallback
+              4-File Bundle &amp; Multi-API Fallback
             </h3>
             <p className="text-xs leading-relaxed text-[#888888]">
-              <code className="font-mono text-[#00C8FF]">AdbInjector</code> caches{' '}
-              <code className="font-mono text-[#E0E0E0]">Assembly-CSharp-patch.bytes</code>, backs up
-              existing target bytes with <code className="font-mono text-[#E0E0E0]">cp</code>, applies{' '}
-              <code className="font-mono text-[#E0E0E0]">chmod 644</code>, performs{' '}
-              <code className="font-mono text-[#E0E0E0]">mv -f</code>, and verifies via{' '}
-              <code className="font-mono text-[#E0E0E0]">ls -la</code>. When ADB is offline,{' '}
-              <code className="font-mono text-[#E0E0E0]">SafInjector</code> requests{' '}
-              <code className="font-mono text-[#E0E0E0]">ACTION_OPEN_DOCUMENT_TREE</code> or{' '}
-              <code className="font-mono text-[#E0E0E0]">MANAGE_EXTERNAL_STORAGE</code>.
+              <code className="font-mono text-[#00C8FF]">AdbInjector</code> deploys all 4 assets (
+              <code className="font-mono text-[#E0E0E0]">Assembly-CSharp-patch.bytes</code>,{' '}
+              <code className="font-mono text-[#E0E0E0]">localConfig.json</code>,{' '}
+              <code className="font-mono text-[#E0E0E0]">auth.txt</code>,{' '}
+              <code className="font-mono text-[#E0E0E0]">ffrtc_log.txt</code>) with per-file{' '}
+              <code className="font-mono text-[#E0E0E0]">.bak</code> backup,{' '}
+              <code className="font-mono text-[#E0E0E0]">chmod 644</code>, and{' '}
+              <code className="font-mono text-[#E0E0E0]">mv -f</code>. Fallback uses direct storage
+              on Android 8–10 and <code className="font-mono text-[#E0E0E0]">SAF</code> on Android 11+.
             </p>
           </div>
 
