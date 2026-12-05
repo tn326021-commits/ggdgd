@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PROXY INJECTOR</string>
+    <string name="adb_ready">ADB READY</string>
+    <string name="adb_offline">ADB OFFLINE</string>
+    <string name="status_panel_title">[ SYSTEM STATUS ]</string>
+    <string name="btn_inject">▶  [ INJECT PROXY ]</string>
+    <string name="btn_injecting">▶  [ INJECTING... ]</string>
+    <string name="btn_reset">↺  [ RESET PROXY ]</string>
+    <string name="btn_launch">▶▶  LAUNCH FREE FIRE</string>
+    <string name="console_header">[ CONSOLE OUTPUT ]</string>
+</resources>

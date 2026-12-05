@@ -1,0 +1,8 @@
+{
+  "name": "PROXY INJECTOR",
+  "description": "Android patch injector targeting com.dts.freefireth via ADB Wireless (MuntashirAkon AdbLib) and SAF Direct, including complete Android Java source code.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

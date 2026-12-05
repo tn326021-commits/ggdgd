@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_primary">#0A0A0A</color>
+    <color name="bg_surface">#111111</color>
+    <color name="bg_console">#050505</color>
+    <color name="accent_green">#00FF41</color>
+    <color name="accent_green_dim">#6600FF41</color>
+    <color name="accent_cyan">#00C8FF</color>
+    <color name="text_primary">#E0E0E0</color>
+    <color name="text_muted">#555555</color>
+    <color name="text_info">#888888</color>
+    <color name="danger_red">#FF3333</color>
+    <color name="danger_red_dim">#44FF3333</color>
+    <color name="border_muted">#1A1A1A</color>
+</resources>
